@@ -1,66 +1,104 @@
 # Testing
 
-For a contributor who needs to prove a change. The full page is
-[TESTING.md](https://github.com/koreaeatsrice/patchee/blob/main/docs/dev/TESTING.md).
+For a contributor who has to prove a change works.
 
-## Four layers
+Deeper: [docs/dev/TESTING.md](https://github.com/koreaeatsrice/patchee/blob/main/docs/dev/TESTING.md).
 
-| Layer | Command | Proves |
+Tests run in four layers. Each layer can prove a different thing. Pick the cheapest layer that can fail
+for the reason you changed.
+
+| Layer | Where it runs | What it proves |
 |---|---|---|
-| JUnit 5 | `./gradlew test --rerun-tasks` | Pure decisions and byte matching on synthetic classes. |
-| Real-jar | `PATCHEE_GREGTECH_JAR=... ./gradlew test` | Field names and descriptors against a real jar. |
-| Matcher tools | `tools/matcher-check/` by hand | A transformer against real bytes: sites, sequence, idempotence, failure. |
-| Smoke job | `ci.yml` | The server boots, features arm, the self-test passes. |
+| JUnit 5 | `./gradlew test`; no game | Plain decisions: thresholds, team-limit maths, config parsing, byte matching on fake classes. |
+| Real-jar gate | `./gradlew test` with an env var | Field names and descriptors against a real GregTech jar. Skipped by default. |
+| Matcher tools | A shell, by hand | A transformer against the real jar bytes: site count, opcode order, idempotence, pass-through. |
+| CI smoke job | GitHub Actions, real dev server | The server boots, each feature arms, the self-test passes. |
 
-## Expected matcher results
+A docs-only change needs none of them. A new transformer needs all four.
 
-| Tool | Target | Result |
-|---|---|---|
-| `MatcherCheck` | ServerUtilities team data | `8/8 PASS` |
-| `CastleCheck` | Twilight Forest castle blocks | `10/10 PASS` |
-| `ChestplateCheck` | IC2 quantum suit | `18/18 PASS` |
-
-A matcher that never fires is silent, which is why the tools assert a count instead of "no exception".
-
-## Transformer tests
-
-Each patch test asserts:
-
-- the site count and instruction sequence;
-- idempotence: a second pass returns the input;
-- a non-target class comes back byte-identical;
-- a right-name, wrong-shape class returns the original bytes and a failure state.
-
-Then run the matcher against the real jar, then `./gradlew runServer` so the JVM verifier sees the patched class.
-
-## Self-test
-
-```ini
-B:runSelfTest=true
-```
-
-Restart and look for `[SelfTest] result: N passed, 0 failed`. The count depends on installed mods. A `SKIP` is a
-missing mod; a `FAIL` is a real regression.
-
-## What not to claim
-
-- "It compiles" is not a result.
-- "The class loaded" does not prove the patch applied; check the site-count line.
-- "Works on my client" does not prove the stock-client contract.
-
-## Commands
+## Run all tests
 
 ```sh
 ./gradlew test --rerun-tasks
-PATCHEE_GREGTECH_JAR=/path/to/gregtech.jar ./gradlew test --rerun-tasks
-cd tools/matcher-check && javac ... && java ...
 ```
 
-The exact matcher classpath is in `tools/matcher-check/README.md`. Read its live-versus-dev note before comparing
-bytecode by eye.
+`--rerun-tasks` forces the tests to run. Gradle caches a green result, so without it you may see nothing.
+
+## Run one test class
+
+```sh
+./gradlew test --tests "com.jointspaceforce.patchee.features.LightOverlayPatchTest"
+./gradlew test --tests "com.jointspaceforce.patchee.features.TeamChunkCapPatchTest"
+```
+
+A test name says the behaviour, not the method. For example `runningItTwiceChangesNothing`.
+
+If a class needs a `World` to be built, move the decision into a static helper and test the helper.
+`TeamChunkCap` and `BreakHardness` do this.
+
+Always add the negative case: a value under the threshold, a class of the wrong shape, a config with the
+key missing. Do not loosen an assertion to make a build pass.
+
+## What a patch test asserts
+
+Each patch has a test that builds fake bytes with ASM. The test checks:
+
+- the site count and the resulting instruction order;
+- idempotence: a second pass returns the same bytes;
+- a non-target class comes back byte-identical;
+- a right-name, wrong-shape class returns the original bytes and a failure state, not an exception.
+
+The five tests are `LightOverlayPatchTest`, `TeamChunkCapPatchTest`, `FinalCastleBreakPatchTest`,
+`ChestplateFlightPatchTest` and `GraviSuiteFlightPatchTest`.
+
+## Matcher tools
+
+`tools/matcher-check/` runs the real transformer over the real jar. Run it by hand from a shell. Each
+tool prints a result line you can compare:
+
+| Tool | Target | Expected |
+|---|---|---|
+| `MatcherCheck.java` | ServerUtilities `ServerUtilitiesTeamData` | `RESULT: 8/8 PASS` |
+| `CastleCheck.java` | Twilight Forest castle and thorns | `RESULT: 10/10 PASS` |
+| `ChestplateCheck.java` | IC2 `ItemArmorQuantumSuit` | `RESULT: 18/18 PASS` |
+
+The README in that folder has the exact `javac` and `java` classpath. A production jar carries SRG
+names and a dev jar carries MCP names. The tools check the instruction shape, not the member name.
+
+A matcher that never fires is silent. That is why the tool asserts a count, not "no exception".
+
+## Real-jar gate
+
+`PollutionVisualsRealJarTest` reads GregTech class files and checks every field name the visual guard
+writes. It runs only when the env var is set:
+
+```sh
+PATCHEE_GREGTECH_JAR=/path/to/gregtech.jar ./gradlew test --rerun-tasks
+```
+
+When the var is unset, JUnit skips the test. So a normal build needs no third-party jar. Run this gate
+when you add or change a reflection target whose field names could drift. Do not commit the jar.
+
+## A skip is not a pass
+
+A missing mod is a SKIP. A SKIP is not a failure, and it is not proof either. A FAIL is a failure even
+when the server still boots.
+
+The smoke job greps for the result line and for any `[SelfTest] FAIL`. A missing result line fails the
+job.
+
+## What a green test does not prove
+
+A PASS means the patched decision gave the right answer on a real object, with a control that did not
+change. It does not mean:
+
+- that a transformer matched; the transformer's site-count line is the proof of that;
+- that a client will see anything; the test runs on a dedicated server and client features log a skip;
+- that a stock client can join; that is a manual check.
+
+"It compiles" is not a test result. "The class loaded" does not prove the patch applied. "Works on my
+client" does not prove the stock-client contract. A green local build does not prove the smoke job,
+because the smoke job runs a different pack.
 
 ## See also
-
-- [Self-Test](Self-Test) — what the checks do.
-- [Bytecode transformers](Bytecode-Transformers) — the contract.
-- [CI and workflows](CI-And-Workflows) — what runs on a PR.
+[[Building-From-Source]] · [[Self-Test]] · [[Bytecode-Transformers]]

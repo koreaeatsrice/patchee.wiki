@@ -1,75 +1,91 @@
 # Configuration
 
-For a server owner changing what Patchee does. Every key with its default is in
-[SETTINGS.md](https://github.com/koreaeatsrice/patchee/blob/main/docs/SETTINGS.md).
+For a server owner who has the jar installed and wants to change what it does.
 
-## The file
+Deeper: [docs/guide/CONFIGURING.md](https://github.com/koreaeatsrice/patchee/blob/main/docs/guide/CONFIGURING.md).
 
-`config/patchee.cfg` is a normal Forge config file. Patchee creates it at the first start with every key and a
-plain-language comment per key. One category, `general`, flat keys:
+## Where the file lives
 
-```ini
+`config/patchee.cfg`, under your server folder.
+
+Patchee writes it at the first `preInit`. If the file already exists, Patchee keeps the values it finds. A key added by a newer version is appended with its default.
+
+The file has one category and flat keys:
+
+```
 general {
     B:enabled=true
     B:enableDollyFix=true
-    B:enableMattockFix=true
     I:veinConfig.blockLimit=64
 }
 ```
 
-A key added by a newer Patchee version is appended with its default. Existing values are kept.
+Each key carries a comment taken from the feature's own description, so the file explains itself. Do not hand-edit the comments; they are rewritten from the registry on the next boot.
 
 ## The master switch
 
-`enabled=false` means Patchee does nothing: no pipeline, no feature step, no pollution config write. Every feature
-also has its own `enable...` key. A feature with its switch off logs a line and skips.
+`enabled` is the master switch. It defaults to `true`.
 
-Turning a feature off does not undo an edit it made in an earlier boot, such as a config file it rewrote. It stops
-it doing the work again.
+Set it to `false` and Patchee does nothing at all: no pipeline, no feature step, no pollution config write.
+
+One banner line still prints, so you can see the jar loaded and chose to stand down.
+
+Every feature also has its own `enable...` key. Every per-feature switch defaults to `true`.
+
+A feature with its switch off logs its disabled message at INFO and returns SKIPPED. Turning it off does not undo an edit it made in an earlier boot; it stops it doing the work again.
 
 ## Restart rule
 
-Change the file, restart the server. Patchee reads the config once at `preInit` and keeps an immutable snapshot.
-There is no reload command and no config watcher. `/reload` does not re-read it.
+Change the file, then restart the server.
 
-The transformer layer reads the same file earlier, at class-load time, because Forge's config does not exist yet.
-It reads the same keys, so the file is still the single source of truth, and it also only reads at boot.
+Patchee reads the config once at `preInit` and publishes a snapshot. There is no reload command and no config watcher. `/reload` does not re-read it.
 
-## Files Patchee writes
+The transformers are the one exception, and only in where they read from. They run before Forge's config exists, so they parse `config/patchee.cfg` themselves at class-load time. They read the same keys, so the file stays the single source of truth. A new value still needs a restart.
 
-| File | Written by | Backup |
+## Advanced keys
+
+| Key | Default | What it does |
 |---|---|---|
-| `config/GregTech/Pollution.cfg` | `PollutionPreload`, `PollutionConfigFeature` | timestamped `.bak` |
-| `config/GregTech/Client.cfg` | `PollutionPreload`, if the file exists | timestamped `.bak` |
-| `config/veinminer/*` | `VeinConfigFeature` | none |
+| `extraDollyClasses` | empty | Extra `TileEntity` class names the JABBA Dolly should accept |
+| `runSelfTest` | `false` | One-shot check of every patched decision on the first tick |
+| `veinConfig.blockLimit` | `64` | The most blocks one vein may have |
+| `veinConfig.radius` | `20` | How far from the first block VeinMiner searches |
+| `veinConfig.blocks` | `minecraft:sand/0,minecraft:sand/1,minecraft:clay,minecraft:gravel` | Blocks that may be vein-mined |
+| `veinConfig.extraTools` | empty | Extra items accepted as shovels for vein mining |
+| `lightOverlay.maxLightNormal` | `0` | Light level where NEI's F7 overlay draws an X. Client-side only |
+| `glassBreak.minArmourPieces` | `1` | Filled armour slots that count as protected. Clamped to `0..4` |
 
-Each writer changes only its own keys and re-reads the file to log what is actually there. Do not hand-edit
-`config/veinminer/`; Patchee rewrites it every boot.
+`lightOverlay.maxLightNormal` reads 0 as pitch dark only; 7 is NEI's own default.
 
-## Common keys
+`extraDollyClasses` ignores a name that is not a `TileEntity`, a class JABBA blacklists, or a class that does not exist.
 
-| Key | Default | Effect |
+## Files Patchee writes outside its own config
+
+Two features and the coremod rewrite another mod's config, because that mod has no API for the setting.
+
+| File | Written by | Keeps a `.bak` |
 |---|---|---|
-| `enabled` | `true` | Master switch. |
-| `runSelfTest` | `false` | One-shot check on the first tick. |
-| `extraDollyClasses` | empty | Extra `TileEntity` classes the Dolly accepts. |
-| `veinConfig.blockLimit` | `64` | Blocks per vein. |
-| `veinConfig.radius` | `20` | Search radius. |
-| `veinConfig.blocks` | sand, red sand, clay, gravel | What may be vein-mined. |
-| `lightOverlay.maxLightNormal` | `0` | Light level for the F7 X. Client-side only. |
-| `glassBreak.minArmourPieces` | `1` | Armour pieces that count as protected. |
+| `config/GregTech/Pollution.cfg` | `PollutionPreload` (coremod) | Yes |
+| `config/GregTech/Client.cfg` | `PollutionPreload` if the file exists, **and** `PollutionVisualsFeature` at postInit | Yes |
+| `config/veinminer/general.cfg` | `VeinConfigFeature` | No |
+| `config/veinminer/tools-and-blocks.json` | `VeinConfigFeature` | No |
 
-## Pollution
+`Client.cfg` has two writers: `PollutionPreload` writes it when the file already exists, and `PollutionVisualsFeature` writes it again at postInit.
 
-The pollution features never reduce the pollution a server produces and never change what is sent to clients. They
-change what a client draws. Hiding fog or dirt uses GregTech's own `Client.cfg` flags (`Pollution Fog`,
-`Pollution Dirt`), set only on a client that has Patchee.
+`PollutionCfgWriter` edits only the keys it owns, so a hand edit elsewhere in a GregTech file survives.
 
-A stock client still draws GregTech's smog. That is expected. Do not edit GregTech's packet or lower the numbers in
-world data to "fix" it.
+The VeinMiner pair is different. `VeinConfigFeature` generates both files in full on every boot, so a hand edit there is lost. The file says so at the top.
+
+`PollutionConfigFeature` is not a writer. At postInit it sets the same values in memory and reads the file to log what it actually says.
+
+If a pack update replaces one of these files, Patchee writes it again on the next boot. To get the previous GregTech values back, restore the `.bak` next to the file and restart.
+
+## Rules
+
+- Add a key; never rename one.
+- Names, defaults and comments are user-facing.
+- [docs/SETTINGS.md](https://github.com/koreaeatsrice/patchee/blob/main/docs/SETTINGS.md) is authoritative for every key.
+- Do not lower pollution numbers or touch `GTPacketPollution`; that is outside the contract.
 
 ## See also
-
-- [Installing on your server](Installing-On-Your-Server) — the first boot.
-- [Feature list](Feature-List) — what each switch does.
-- [Troubleshooting](Troubleshooting) — a setting that did not take effect.
+[[Installing-On-Your-Server]] · [[Troubleshooting]] · [[Config-And-Toggles]]

@@ -1,44 +1,40 @@
 # Patchee
 
-Patchee is a server-side add-on for Minecraft 1.7.10 / GT:New Horizons. It changes how other mods behave by
-rewriting their bytecode at class-load time or by adjusting their live objects, without editing their jars. Players
-join with a stock client and install nothing.
-
-## Start here
+Patchee is a server-side coremod for GT:NH 1.7.10.
+It fixes other mods at class-load time without editing their jars.
+A stock client joins with nothing installed.
 
 ### For server owners
 
-- [[Installing-On-Your-Server]] — the jar, the mods folder, the first boot.
-- [[Configuration]] — the config file, the master switch, restarts.
-- [[Troubleshooting]] — symptom, cause, fix.
-- [[Feature-List]] — what each switch turns on.
+- [[Installing-On-Your-Server]] — put the jar in mods, boot once
+- [[Configuration]] — one cfg file, one master switch
+- [[Feature-List]] — the 17 features and their limits
+- [[Troubleshooting]] — symptom, meaning, what to do next
 
 ### For players
 
-- [[Client-Is-Optional]] — what a client copy adds, and what it never adds.
-- [[Feature-List]] — what changes in game.
+- [[Client-Is-Optional]] — what a stock client still gets
+- [[Feature-List]] — what is fixed, and what is not
+- [[Troubleshooting]] — smog, tanks, mattock speed
 
 ### For contributors
 
-- [[Building-From-Source]] — JDK, Gradle, first build.
-- [[Adding-A-Feature]] — one worked feature, start to finish.
-- [[Testing]] — the four test layers.
-- [[How-The-Pipeline-Works]] — `Feature`, `Step`, `Outcome`, decorators.
+- [[Building-From-Source]] — JDK 25, one jar, never `-dev`
+- [[Adding-A-Feature]] — one class, one key, one README line
+- [[Testing]] — unit tests, matcher checks, self-test
+- [[Review-And-Merge]] — two hostile reviewers, squash only
 
 ### Internals
 
-- [[Bytecode-Transformers]] — the coremod and the five class patches.
-- [[Client-And-Server-Sides]] — the side mechanics in detail.
-- [[Self-Test]] — what `runSelfTest=true` checks.
-- [[GTNH-Gotchas]] — obfuscated names, load order, `javap`.
-- [[Licences-And-Clean-Room]] — the copying rule.
+- [[How-The-Pipeline-Works]] — preInit snapshot, two pipelines, one order
+- [[Bytecode-Transformers]] — five transformers, exact byte shapes
+- [[Client-And-Server-Sides]] — server-only, both-sides, client-only
+- [[Config-And-Toggles]] — how a key becomes a switch
+- [[Self-Test]] — first-tick checks, PASS and SKIP
+- [[GTNH-Gotchas]] — SRG names, load order, ASM limits
+- [[Releasing]] — the tag is the version
+- [[CI-And-Workflows]] — build, smoke test, release engine
+- [[Server-Staging]] — install, rollback, what stays behind
+- [[Licences-And-Clean-Room]] — MIT, no vendored mod source
 
-## The rules in one line
-
-Pollution data always reaches the client; the client jar is always optional; nothing from another mod is copied into
-the repo. The full rule set is [AGENTS.md](https://github.com/koreaeatsrice/patchee/blob/main/AGENTS.md).
-
-## Source
-
-The repository is [koreaeatsrice/patchee](https://github.com/koreaeatsrice/patchee). The wiki mirrors the repo docs;
-where they differ, the repo wins.
+These pages summarise the [repository docs index](https://github.com/koreaeatsrice/patchee/blob/main/docs/README.md). Where the two differ, the repository wins.

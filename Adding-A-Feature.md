@@ -1,71 +1,68 @@
-# Adding a feature
+# Adding A Feature
 
-For a contributor adding behaviour. The full worked page is
-[ADDING-A-FEATURE.md](https://github.com/koreaeatsrice/patchee/blob/main/docs/dev/ADDING-A-FEATURE.md); this is the
-checklist.
+For a contributor adding behaviour to Patchee.
 
-## Pick the shape
+Deeper: [docs/dev/ADDING-A-FEATURE.md](https://github.com/koreaeatsrice/patchee/blob/main/docs/dev/ADDING-A-FEATURE.md).
 
-- **Plain feature** — a field write, registry change, config write or event listener. Default.
-- **Transformer-backed** — the change is a constant, a return value or a constructor argument inside another mod's
-  compiled method, with no hook. Rare.
-- **Client shape** — SERVER-ONLY, BOTH-SIDES-OPTIONAL, or CLIENT-ONLY (cosmetic and inert only).
+The worked example there is `DollyFix`, start to finish. Read it before you write code. This page is the shape of the job.
 
-## A plain feature
+## Step 0: pick the shape
 
-1. Add `features/YourFeature.java` implementing `core.Feature`.
-2. Return a stable `id()`, a stable `configKey()`, a default, and a plain `description()`.
-3. Return `targetClass()` (or `null`), the two messages, and `steps()`.
-4. Use `Steps.sequence`, `Steps.withStaticField`, `Steps.present`, `Steps.note`.
-5. Read settings through `ctx.toggles()`, files through `ctx.configDirectory()`. Never `Config` statics.
-6. Add one `registry.register(new YourFeature())` line to `PatcheeFeatures.standard()`.
-7. Do not edit `Config.java`: the key, comment and banner field come from the registry.
+Ask what you are changing. The answer picks the shape.
 
-The steps run under a fail-soft decorator. Let a step throw and be reported; do not swallow an exception around
-its main work.
+| Shape | Use it when | Cost |
+|---|---|---|
+| Plain feature | The change is a field write, a registry change, a config write or an event listener. | Lowest. This is the default. |
+| Transformer-backed | You must change a constant, a return value or a constructor argument inside another mod's compiled method, with no hook. | Highest. Bytecode, shape checks, matcher tools. |
+| Client shape | The change is cosmetic and inert without Patchee, like NEI's F7 overlay. | Lowest, but it needs a written reason. |
 
-## Settings
+Any shape also picks a side: server-only, both-sides-optional, or client-only. Server-only is preferred. Write the choice in the PR body.
 
-An on/off switch is automatic. A value needs: a field in `Toggles`, a field and read in `Config`, an accessor, a
-row in `docs/SETTINGS.md`, and a `*Settings` early reader if a transformer needs it. Never rename a key.
+## The recipe
 
-## Prove it
+1. Look at the real target. Run `javap` on the jar the pack ships and confirm the field, method or constant. Never guess a name.
+2. Write `features/YourFeature.java`, implementing `core.Feature`. Fill in `id()`, `configKey()`, `defaultEnabled()`, `description()`, `disabledMessage()`, `failureMessage()`, `targetClass()`, `missingTargetMessage()` and `steps()`.
+3. Do the work in the step. Read settings from `ctx.toggles()` and files from `ctx.configDirectory()`. No raw `try/catch` around the work: the step throws and `failSoft` reports it.
+4. Register it with one line in `features/PatcheeFeatures.standard()`, in run order.
+5. Add settings only if you need a value, not a switch. A value needs a field in `core/Toggles` and `Config.Snapshot`, a read in `Config.synchronizeConfiguration`, a static default in `Config`, and an accessor.
+6. Add a self-test check. Run the patched decision on a real object, run a control that must stay unchanged, and report with `check(...)`. If the check cannot run on a dedicated server, log a SKIP with the reason.
+7. Add tests. At minimum a JUnit test for the pure decision. If you touch a real mod's field names, add a real-jar test gated on an environment variable.
+8. Update the docs in the same PR: a row in `docs/FEATURES.md`, a row per key in `docs/SETTINGS.md`, and one `README.md` bullet.
+9. Check the client half, then build. `./gradlew spotlessApply` then `./gradlew build --no-daemon` then `./gradlew test --rerun-tasks`.
 
-- a `SelfTest` check with a control that must stay unchanged;
-- a unit test for any pure decision;
-- a real-jar test when a field name is the risk;
-- a matcher run for a transformer;
-- the client check: does a stock client still join?
+The transformer variant adds four things: `asm/YourTransformer.java` with the name gate and a `try/catch Throwable`, one line in `FMLPlugin.getASMTransformerClass()`, `features/YourPatch.java` for the byte editing, and `features/YourSettings.java` if the transformer needs a value before Forge config exists.
 
-## Document it
+## The README bullet
 
-In the same PR:
+The bullet is one sentence of at most 18 words after the dash. `ReadmeFeatureSentencesTest` enforces that, and the build fails if you go over. Count the words before you push.
 
-- a row in `docs/FEATURES.md`;
-- a row in `docs/SETTINGS.md`;
-- one README bullet if a player sees it (one sentence, at most 18 words after the dash);
-- a client note in `docs/guide/CLIENT.md` if it has a client half.
+## What you must not do
 
-## Transformer variant
-
-Add `asm/YourTransformer.java`, one line in `FMLPlugin.getASMTransformerClass()`, `features/YourPatch.java`, and a
-`Feature` for the switch, banner and self-test. The transformer must name-gate, catch `Throwable`, log a site count,
-be idempotent, and return the original bytes on any doubt.
+- Do not edit `Config.java` by hand for a plain feature. The config key, the banner field and the pipeline wiring all come from the registry.
+- Do not rename a config key. Names, defaults and comments in `config/patchee.cfg` are user-facing. Add a key; never rename one.
+- Do not change a documented INFO or ERROR line silently. Operators and CI grep those lines. If the PR is about that line, say so.
+- Do not add a packet, a network channel or a `IMessage` class. The no-packet grep must print nothing.
+- Do not make the jar required on the client. A PR that does is rejected by policy.
+- Do not copy another mod's source, art or sound. Clean room only. A patch may rewrite bytecode; it may not vendor the original.
+- Do not throw out of a transformer. It must catch `Throwable`, log ERROR and return the original bytes.
+- Do not guess a class, field or method name. Verify it with `javap`.
 
 ## Definition of done
 
-- [ ] the code, registered in `PatcheeFeatures.standard()`;
-- [ ] the config key and, if needed, the `Toggles` field;
-- [ ] a `SelfTest` check, or a written reason why it cannot be checked;
-- [ ] a unit test for the pure decision;
-- [ ] a real-jar or matcher check when bytecode is involved;
-- [ ] rows in `docs/FEATURES.md` and `docs/SETTINGS.md`;
-- [ ] a README bullet if a player sees it;
-- [ ] the client check answered in the PR;
-- [ ] a green `./gradlew build --no-daemon`.
+- [ ] The target was confirmed with `javap`, not from memory.
+- [ ] The feature class implements `core.Feature` and is registered in run order.
+- [ ] No raw `try/catch` around the work. No `Config` static reads inside a step.
+- [ ] A self-test check exists, with a control that must stay unchanged.
+- [ ] A JUnit test covers the pure decision.
+- [ ] `docs/FEATURES.md`, `docs/SETTINGS.md` and the `README.md` bullet are updated.
+- [ ] The `README.md` bullet is one sentence of at most 18 words.
+- [ ] A stock client still joins with no error.
+- [ ] The no-packet grep prints nothing.
+- [ ] `./gradlew spotlessApply` and `./gradlew build --no-daemon` are green.
+- [ ] The PR body has the three required sections.
+- [ ] Two hostile reviews approve the final commit.
+
+If a box cannot be ticked, say why in the PR. An honest SKIP beats a fake PASS.
 
 ## See also
-
-- [Bytecode transformers](Bytecode-Transformers) — the patch contract.
-- [Testing](Testing) — the layers.
-- [How the pipeline works](How-The-Pipeline-Works) — the decorators.
+[[Testing]] · [[Review-And-Merge]]
