@@ -29,7 +29,8 @@ client's mod list once, during the handshake, and keeps no copy afterwards. So
 records one boolean per connection.
 
 That is not a packet and not a client requirement. The list it reads is one the stock handshake already
-sends, and the class it patches is server-side, so a client never loads it. A client without Patchee is
+sends, and the hook opens no channel. The class FML uses here is its server-side one, so on a dedicated
+server no client half ever runs it and nothing is asked of a stock client. A client without Patchee is
 recorded as absent, and an unseen connection also answers absent, so the clear never runs for it.
 
 ## The three shapes
