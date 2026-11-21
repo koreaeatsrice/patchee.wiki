@@ -27,7 +27,7 @@ A stock client joins with nothing installed.
 ### Internals
 
 - [[How-The-Pipeline-Works]] — preInit snapshot, two pipelines, one order
-- [[Bytecode-Transformers]] — five transformers, exact byte shapes
+- [[Bytecode-Transformers]] — six transformers, exact byte shapes
 - [[Client-And-Server-Sides]] — server-only, both-sides, client-only
 - [[Config-And-Toggles]] — how a key becomes a switch
 - [[Self-Test]] — first-tick checks, PASS and SKIP

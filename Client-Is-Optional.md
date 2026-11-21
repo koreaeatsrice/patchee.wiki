@@ -18,7 +18,7 @@ A client copy cannot change a server rule. The server decides what the server do
 
 | On your screen | With Patchee on the client | With a stock client |
 |---|---|---|
-| Filled Super Tank or Super Chest | no hunger, slow legs, slow mining or weakness | the four effects still show, and you move slower than the server expects |
+| Filled Super Tank or Super Chest | no hunger, slow legs, slow mining or weakness | GregTech's own four effects while you carry it, fading on GregTech's timer after you put it down, up to ten minutes |
 | NEI F7 overlay | marks only pitch-dark blocks | marks NEI's fixed light levels, more blocks than can spawn |
 | Sand and snow with the mattock | shovel speed | old slow speed |
 | Twilight Forest break speed | 10 tick floor on aurora, deadrock and castle blocks | plain 1.7.10 speed, no mismatch |
@@ -41,7 +41,7 @@ The server always sends every client GregTech's real pollution number. Patchee n
 
 So a client without Patchee still draws GregTech's own smog when pollution is high enough. The number really is sent to it. Hiding the visuals only helps players who install the jar themselves.
 
-The same is true of the tank effects. A stock client still shows them while the server has already cleared them, so the two are briefly out of step. That is a display mismatch, not a gameplay one.
+The tank effects are the other way round. A stock client is never cleared: it keeps GregTech's own debuff and GregTech's own timer, so nothing is stuck and nothing is out of step. Only a client whose handshake tells the server it runs Patchee has its effects cleared.
 
 ## How to install on a client
 

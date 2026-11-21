@@ -21,12 +21,23 @@ only place the word network appears.
 If a feature seems to need a packet, the design is wrong. Either the server can do it alone, or it is a
 client-only cosmetic that needs no server data.
 
+## The handshake hook
+
+One fix has to know whether the player's client runs Patchee: the tank debuff clear. FML sends the
+client's mod list once, during the handshake, and keeps no copy afterwards. So
+`HandshakeModListTransformer` adds one call at the entry of FML's own server-side HELLO handler and
+records one boolean per connection.
+
+That is not a packet and not a client requirement. The list it reads is one the stock handshake already
+sends, and the class it patches is server-side, so a client never loads it. A client without Patchee is
+recorded as absent, and an unseen connection also answers absent, so the clear never runs for it.
+
 ## The three shapes
 
 | Shape | Contract | Features |
 |---|---|---|
 | SERVER-ONLY | The server changes behaviour. A stock client needs nothing. | Dolly, GlassBreak, VeinConfig, TeamChunkCap, Fish Trap hotkeys |
-| BOTH-SIDES-OPTIONAL | The server half is complete. A client copy only improves what that player sees or feels. | Twilight Forest break-speed floors, mattock shovel speed, Super Tank effect clear, fertilizer NEI refresh, IC2 and GraviSuite flight edits, pollution visuals |
+| BOTH-SIDES-OPTIONAL | The server half is complete. A client copy only improves what that player sees or feels. | Twilight Forest break-speed floors, mattock shovel speed, Super Tank effect clear (server clears only for a client whose handshake listed Patchee), fertilizer NEI refresh, IC2 and GraviSuite flight edits, pollution visuals |
 | CLIENT-ONLY | Cosmetic, and inert without Patchee. The server is not involved. | NEI's F7 light overlay |
 
 Pick the first shape that works. "Both sides" is not how you make a server feature work. It is how you

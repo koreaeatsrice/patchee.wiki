@@ -10,7 +10,7 @@ for the reason you changed.
 | Layer | Where it runs | What it proves |
 |---|---|---|
 | JUnit 5 | `./gradlew test`; no game | Plain decisions: thresholds, team-limit maths, config parsing, byte matching on fake classes. |
-| Real-jar gate | `./gradlew test` with an env var | Field names and descriptors against a real GregTech jar. Skipped by default. |
+| Real-jar gate | `./gradlew test` with an env var | Field names and descriptors against a real GregTech jar. Third-party jars are skipped unless the var is set; Forge's own classes are always present and that test never skips. |
 | Matcher tools | A shell, by hand | A transformer against the real jar bytes: site count, opcode order, idempotence, pass-through. |
 | CI smoke job | GitHub Actions, real dev server | The server boots, each feature arms, the self-test passes. |
 
@@ -84,6 +84,11 @@ when you add or change a reflection target whose field names could drift. Do not
 A missing mod is a SKIP. A SKIP is not a failure, and it is not proof either. A FAIL is a failure even
 when the server still boots.
 
+A skip is only allowed for a third-party jar we may not redistribute. When the subject is part of the
+build, a missing class must fail the test, not skip it. `HandshakeModListPatchTest` is that pattern: it
+reads the real Forge class and fails with a message when it is absent. Skip-based green builds are banned
+for that path.
+
 The smoke job greps for the result line and for any `[SelfTest] FAIL`. A missing result line fails the
 job.
 
@@ -94,7 +99,7 @@ change. It does not mean:
 
 - that a transformer matched; the transformer's site-count line is the proof of that;
 - that a client will see anything; the test runs on a dedicated server and client features log a skip;
-- that a stock client can join; that is a manual check.
+- that a stock client can join; `HandshakeModListPatchTest` proves the hook on the real Forge class, and the two-machine run is still a manual check.
 
 "It compiles" is not a test result. "The class loaded" does not prove the patch applied. "Works on my
 client" does not prove the stock-client contract. A green local build does not prove the smoke job,

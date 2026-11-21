@@ -12,18 +12,18 @@ gets one chance. If it is wrong, the class fails to load and the server does not
 `asm/FMLPlugin.java` is the `IFMLLoadingPlugin`. It does five things:
 
 - declares `@IFMLLoadingPlugin.MCVersion("1.7.10")` and
-  `@IFMLLoadingPlugin.TransformerExclusions({ "com.jointspaceforce.patchee." })` (`FMLPlugin.java:41-42`),
+  `@IFMLLoadingPlugin.TransformerExclusions({ "com.jointspaceforce.patchee." })` (`FMLPlugin.java:43-44`),
   so Patchee's own classes never pass through its transformers;
-- returns five transformer class names (`FMLPlugin.java:47-51`);
+- returns six transformer class names (`FMLPlugin.java:48-55`);
 - returns `null` from `getModContainerClass`, `getSetupClass` and `getAccessTransformerClass`
-  (`:55-57`, `:60-62`, `:86-88`);
-- runs `PollutionPreload.run(gameDirectory)` from `injectData` (`:65-83`);
+  (`FMLPlugin.java:58-65`, `:89-91`);
+- runs `PollutionPreload.run(gameDirectory)` from `injectData` (`FMLPlugin.java:68-86`);
 - has no coremod config file. Each transformer rejects every class except its target with a string
   comparison.
 
 The built jar names the entry in its manifest: `FMLCorePlugin: com.jointspaceforce.patchee.asm.FMLPlugin`.
 
-## The five
+## The six
 
 | Transformer | Target class | Target method | Sites | What changes |
 |---|---|---|---|---|
@@ -32,14 +32,28 @@ The built jar names the entry in its manifest: `FMLCorePlugin: com.jointspacefor
 | `asm.FinalCastleBreakTransformer` | `twilightforest.block.BlockTFCastleBlock`, `twilightforest.block.BlockTFThorns` | `harvestBlock`, `removedByPlayer` | 3 | Re-points the castle's `Item.onBlockDestroyed` call and the two thorn burst calls to Patchee hooks. |
 | `asm.ChestplateFlightTransformer` | `ic2.core.item.armor.ItemArmorQuantumSuit` | `useJetpack` | 2 | Rewrites the hover jump clamp, adds a descent store, a hold-altitude branch and a ground guard. |
 | `asm.GraviSuiteFlightTransformer` | `gravisuite.ItemAdvancedJetPack` | `useJetpack` | 1 | The same three flight edits for GraviSuite's jetpack. |
+| `asm.HandshakeModListTransformer` | `cpw.mods.fml.common.network.handshake.FMLHandshakeServerState$2` | `accept` | 1 | Inserts one call to `SuperTankHandshake.observe` at the method entry, so FML's HELLO handler records which clients listed `patchee`. Frames kept; `COMPUTE_MAXS`. |
 
 Site constants: `LightOverlayPatch.SITE_COUNT = 2`; `TeamChunkCapPatch.SITE_COUNT = SITES_PER_METHOD * 2`
 with `SITES_PER_METHOD = 2`; `FinalCastleBreakPatch` has `1 + 2`; `ChestplateFlightPatch` has
-`SITE_COUNT = 1` plus `SNEAK_SITE_COUNT = 1`; `GraviSuiteFlightPatch.SITE_COUNT = 1`.
+`SITE_COUNT = 1` plus `SNEAK_SITE_COUNT = 1`; `GraviSuiteFlightPatch.SITE_COUNT = 1`; the handshake patch
+has one call site, the entry of `accept`.
 
 `GraviSuiteFlightTransformer` has no `Feature` class. It reads the three chestplate switches through
 `ChestplateFlightSettings.current()`. So the three `Chestplate*` features are its config and banner
 surface, and the banner has no `graviSuite` field.
+
+### The handshake patch
+
+FML reads the joining client's mod list once, in the HELLO state's `accept`, and then keeps no copy. So the
+patch adds one call at the top of that method: `SuperTankHandshake.observe`. The hook records, per
+connection, whether the list named `patchee`, in a weak map keyed by the Netty `NetworkManager`. Nothing
+else changes: the vanilla branch, the message handed on and the state returned are untouched.
+
+A stock client is unaffected because the hook only reads the list. A client without Patchee is recorded
+as "no", and an unseen connection also answers "no", so the Super Tank clear never runs for it. The
+target is FML's own server-side handler, which a client never loads, so this patch adds no client
+requirement and no packet.
 
 ## The contract
 
@@ -89,8 +103,9 @@ INVOKESTATIC  .../TeamChunkCapHooks.clampClaims(Ljava/lang/Object;I)I
 `ALOAD_0` pushes the team object, `SWAP` puts it under the int, and the hook returns the capped value.
 `getMaxChunkloaderChunks` uses `clampLoads` with the same shape.
 
-That is the only patch that injects a call into someone else's method. `FinalCastleBreak` also changes
-call targets, but it re-points calls that already exist. `LightOverlay` changes operands only.
+That is one of two patches that inject a call into someone else's method; the handshake patch adds
+one at the entry of FML's HELLO handler. `FinalCastleBreak` also changes call targets, but it re-points
+calls that already exist. `LightOverlay` changes operands only.
 
 ## Load order
 

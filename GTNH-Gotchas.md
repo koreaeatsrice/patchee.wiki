@@ -69,6 +69,17 @@ Do not "fix" this by moving the write earlier. There is no earlier hook.
 
 A related rule: a mod's own config load can precede yours. If your feature writes a file another mod reads in its `preInit`, you need `early()` and a `before:<modid>` dependency, as VeinConfig does.
 
+## FML throws the client's mod list away
+
+The handshake carries the joining client's mod list once, in the HELLO state's `accept`
+(`FMLHandshakeServerState$2`). FML keeps no copy afterwards, so there is no later point to ask. The only
+hook is that method, and the answer must be recorded while the list is in hand; Patchee stores one boolean
+per connection in a weak map keyed by the Netty `NetworkManager`, so it dies with the connection.
+
+Every `FMLHandshakeServerState$N` has an `accept` with the same descriptor, so the descriptor alone cannot
+say which one to patch. Only HELLO references `FMLHandshakeMessage$ModList` and `ClientHello`, and
+`HandshakeModListPatchTest` asserts exactly that before trusting the patch.
+
 ## A transformer can read neither Configuration nor Toggles
 
 Forge's `Configuration` does not exist when the class loads, and `Toggles` is built in `preInit`. A transformer can use neither.

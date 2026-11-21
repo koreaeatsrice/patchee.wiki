@@ -12,7 +12,7 @@ Patchee is a server-side mod for GT:NH on Minecraft 1.7.10. It changes other mod
 |---|---|---|---|
 | JABBA Dolly | `enableDollyFix` | server | The Dolly picks up bee houses with the bees inside. |
 | Tinkers' mattock | `enableMattockFix` | both, optional client | The mattock digs sand and snow at shovel speed, drops included. |
-| GregTech tanks and chests | `enableSuperTankFix` | both, optional client | A filled Super Tank or Super Chest gives no debuffs. |
+| GregTech tanks and chests | `enableSuperTankFix` | both, optional client | No debuffs on a client that runs Patchee; a stock client keeps GregTech's own and its timer. |
 | Glass cuts | `enableGlassBreakFix` | server | Chisel's Transparent Technical Block never cuts; real glass still does. |
 | VeinMiner | `enableVeinConfig` | server | Only sand, clay and gravel vein-mine, 64 blocks at most. |
 | NEI F7 overlay | `enableLightOverlayTweak` | client-only | F7 marks only pitch-dark blocks, not NEI's fixed levels. |
@@ -42,7 +42,7 @@ The Dolly moves Forestry apiaries, Gendustry industrial apiaries and MagicBees m
 
 ## Tanks and armour
 
-Carrying a filled GregTech Super Tank or Super Chest used to give hunger, slow legs, slow mining and weakness. It no longer does. An empty one never did. Breaking real glass still cuts a player with no armour. Chisel's Transparent Technical Block is metal, not glass, so it never cuts anyone. The armour threshold is `glassBreak.minArmourPieces`, default `1`, clamped to `0..4`.
+Carrying a filled GregTech Super Tank or Super Chest gives hunger, slow legs, slow mining and weakness. Patchee clears them on a client that runs Patchee. A stock client is never touched: it keeps GregTech's own debuff, which fades on GregTech's timer after the tank is put down, up to ten minutes. An empty one never gave effects. Breaking real glass still cuts a player with no armour. Chisel's Transparent Technical Block is metal, not glass, so it never cuts anyone. The armour threshold is `glassBreak.minArmourPieces`, default `1`, clamped to `0..4`.
 
 ## Pollution and light
 
