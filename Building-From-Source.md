@@ -1,24 +1,8 @@
 # Building From Source
 
-For a contributor with a clone and no build yet.
+You need two JDKs. The compiler target is JDK 25, which is also what `.java-version` names. The GTNH convention plugin resolves a JDK 17 toolchain for a few helper tasks, such as the interface injection step, and it will try to download one if it cannot find it. Exporting `JAVA_HOME_17_X64` saves that download; CI exports it for the same reason.
 
-Deeper: [docs/dev/SETUP.md](https://github.com/koreaeatsrice/patchee/blob/main/docs/dev/SETUP.md).
-
-## What you need
-
-| Thing | Version | Why |
-|---|---|---|
-| JDK | 25 | The compiler target. `.java-version` says `25`. |
-| JDK | 17 | The GTNH convention plugin resolves a 17 toolchain for helper tasks. |
-| Git | any recent | The wrapper and the release engine use tags. |
-| Python | 3.8+ | Only for `.github/scripts/release.py` and its tests. No packages. |
-| Network | first build only | The GTNH maven, Forge and the pinned dev mods are downloaded. |
-
-Linux and macOS are the supported shells. Windows works through `gradlew.bat`, but the docs assume a POSIX shell.
-
-If Gradle cannot find the 17 toolchain, point `JAVA_HOME_17_X64` at it.
-
-## Clone and first build
+Git is needed for the wrapper and for the release engine's tags. Python 3.8 or newer is needed only for `.github/scripts/release.py` and its tests, and it uses no packages. The first build downloads the GTNH maven, Forge and the pinned dev mods, so it needs a network connection.
 
 ```sh
 git clone https://github.com/koreaeatsrice/patchee.git
@@ -26,66 +10,43 @@ cd patchee
 ./gradlew build --no-daemon
 ```
 
-Expect several minutes on the first run. A good run ends with `BUILD SUCCESSFUL` and leaves two jars in `build/libs/`:
+The first run takes several minutes. A good one ends with `BUILD SUCCESSFUL` and leaves two jars in `build/libs/`: `patchee-<version>.jar`, which is the one you would ship, and `patchee-<version>-dev.jar`, which is a development jar and not a release artifact.
 
-- `patchee-<version>.jar` — the release artifact, the one you would ship;
-- `patchee-<version>-dev.jar` — the development jar, not a release artifact.
-
-If Gradle reports a missing toolchain, set both JDKs and try again:
+If Gradle cannot find a toolchain, set both explicitly and try again:
 
 ```sh
-export JAVA_HOME=/opt/jdk-25
-export JAVA_HOME_17_X64=/opt/jdk-17
+export JAVA_HOME=/path/to/jdk-25
+export JAVA_HOME_17_X64=/path/to/jdk-17
 ./gradlew build --no-daemon
 ```
 
-## The four commands that matter
+## The commands you actually use
 
 | Command | What it does |
 |---|---|
-| `./gradlew build --no-daemon` | Compiles, tests, runs Spotless and Checkstyle, and writes `build/libs/patchee-<version>.jar`. |
-| `./gradlew test --rerun-tasks` | Forces the tests to run again instead of using the cache. |
+| `./gradlew build --no-daemon` | Compiles, tests, runs Spotless and Checkstyle, writes the jars. |
+| `./gradlew test --rerun-tasks` | Runs the tests again instead of taking them from the cache. |
 | `./gradlew spotlessApply` | Formats the code. Run it before you commit. |
-| `./gradlew runServer` | Boots a dev server in `run/server`. Downloads the pinned dev mods on first run. |
+| `./gradlew runServer` | Boots a dedicated dev server in `run/server`. |
 
-`./gradlew runClient` also exists and boots a client in `run/`. `./gradlew spotlessCheck` is what CI checks. `./gradlew --stop` clears the Gradle daemons when one is stuck.
+`./gradlew runClient` boots a client in `run/`. `./gradlew spotlessCheck` is the check CI runs, and `./gradlew --stop` clears a stuck daemon.
 
 ## There is no build.gradle
 
-Do not hunt for a classpath block. The build is `build.gradle.kts`, which is three lines and hands everything to the GTNH convention plugin. The dependencies live in `dependencies.gradle`, the repositories in `repositories.gradle`.
+The build file is `build.gradle.kts`, three lines that hand everything to the GTNH convention plugin. Dependencies are in `dependencies.gradle` and repositories in `repositories.gradle`. Do not look for a classpath block to edit.
 
-If a task behaves oddly after a dependency change, run `./gradlew --stop` and build again. `org.gradle.configuration-cache` and `org.gradle.parallel` are on, so a stale daemon can hold old state.
+Configuration cache and parallel builds are both on. If a task behaves oddly after a dependency change, `./gradlew --stop` and build again; a daemon can hold old state.
 
-## The dev runtime pins
+## The dev runtime is not the pack
 
-`./gradlew runServer` boots a real dedicated server in `run/server`. Config, logs and worlds land under `run/`, which git ignores.
+`runServer` is a real dedicated server with its own config and world under `run/`, which git ignores. Two pins are worth knowing before you chase a bug that is not there:
 
-Two facts about the pins, so you do not chase a phantom bug:
+Twilight Forest is pinned to 2.7.41, the newest build on a maven that resolves. The pack's newer build is not published there. The pin never reaches a release jar.
 
-- Twilight Forest is pinned to 2.7.41, the newest build on a resolvable maven. The pin touches the dev runtime only and never reaches a published jar.
-- Gendustry and MagicBees are absent: their jitpack artifacts drag in an unresolvable CodeChickenLib pin. Blood Arsenal is absent too, so the smoke boot logs the GlassBreak skip line.
+Gendustry and MagicBees are absent, because their jitpack artifacts drag in a CodeChickenLib pin that will not resolve. Blood Arsenal is absent too, so the smoke boot logs the GlassBreak skip line. A check that skips with "not installed" on the dev runtime is the pin, not a broken fix; confirm it on a real pack.
 
-If a dev-server check is skipped with "not installed", that is the pin, not a bug. Check it on a real pack before you call it broken.
+## Before you write code
 
-## Common first-build failures
+Run the build once and boot the server once. Then check five things: the build is green, `runServer` reaches `Done` and logs a `[patchee]` banner, `run/server/config/patchee.cfg` exists with one `B:enable...` key per feature, the self-test reports `0 failed`, and `git status` is clean apart from `run/`.
 
-| Symptom | Cause | Fix |
-|---|---|---|
-| `No matching toolchains found` | JDK 17 is missing or hidden | Set `JAVA_HOME_17_X64` and rebuild. |
-| `invalid source release` or an odd compiler error | The build ran on the wrong JDK | Set `JAVA_HOME` to JDK 25. |
-| Dependency download timeouts | No network, or a proxy blocks the GTNH maven | Build once with network, then work offline. |
-| A dev-server check skipped | A pinned mod is absent | Expected. See the pins above. |
-| Odd cached behaviour | A stale Gradle daemon | `./gradlew --stop`. |
-
-## First-run checklist
-
-1. `./gradlew build --no-daemon` is green.
-2. `./gradlew runServer` reaches `Done` and the log has a `[patchee]` banner.
-3. `run/server/config/patchee.cfg` exists, with one `B:enable...` key per feature.
-4. With `runSelfTest=true`, the log ends with `[SelfTest] result: N passed, 0 failed`. Some checks may SKIP.
-5. `git status` is clean apart from `run/`.
-
-Then go to [[Adding-A-Feature]] or [[Testing]].
-
-## See also
-[[Testing]] · [[Adding-A-Feature]]
+From there, [[Adding-A-Feature]] has the recipe and [[Testing]] has the four layers that prove a change.

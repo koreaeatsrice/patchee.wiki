@@ -1,68 +1,48 @@
 # Adding A Feature
 
-For a contributor adding behaviour to Patchee.
+A feature is one class plus one line in the registry. Pick the shape first, because it decides the cost and the review.
 
-Deeper: [docs/dev/ADDING-A-FEATURE.md](https://github.com/koreaeatsrice/patchee/blob/main/docs/dev/ADDING-A-FEATURE.md).
-
-The worked example there is `DollyFix`, start to finish. Read it before you write code. This page is the shape of the job.
-
-## Step 0: pick the shape
-
-Ask what you are changing. The answer picks the shape.
-
-| Shape | Use it when | Cost |
+| Shape | When it fits | Cost |
 |---|---|---|
-| Plain feature | The change is a field write, a registry change, a config write or an event listener. | Lowest. This is the default. |
-| Transformer-backed | You must change a constant, a return value or a constructor argument inside another mod's compiled method, with no hook. | Highest. Bytecode, shape checks, matcher tools. |
-| Client shape | The change is cosmetic and inert without Patchee, like NEI's F7 overlay. | Lowest, but it needs a written reason. |
+| Plain feature | A field write, a registry change, a config write or an event listener. | Lowest, and the default. |
+| Transformer-backed | A constant, a return value or a constructor argument inside another mod's compiled method, with no hook and no config key. | Highest: bytecode, shape checks, matcher tools. |
+| Client shape | Cosmetic and inert without Patchee, like NEI's F7 overlay. | Low, but it needs a written reason and a side guard. |
 
-Any shape also picks a side: server-only, both-sides-optional, or client-only. Server-only is preferred. Write the choice in the PR body.
+Then pick a side: server-only, both-sides-optional, or client-only. Write both choices in the pull request. [[Client-And-Server-Sides]] has the decision table.
+
+## Check the target first
+
+Run `javap` on the jar the pack ships and confirm the field, method or constant before you design around it. If the field is `final`, a reflection write may fail or be rejected by the JVM, so find that out early.
 
 ## The recipe
 
-1. Look at the real target. Run `javap` on the jar the pack ships and confirm the field, method or constant. Never guess a name.
-2. Write `features/YourFeature.java`, implementing `core.Feature`. Fill in `id()`, `configKey()`, `defaultEnabled()`, `description()`, `disabledMessage()`, `failureMessage()`, `targetClass()`, `missingTargetMessage()` and `steps()`.
-3. Do the work in the step. Read settings from `ctx.toggles()` and files from `ctx.configDirectory()`. No raw `try/catch` around the work: the step throws and `failSoft` reports it.
-4. Register it with one line in `features/PatcheeFeatures.standard()`, in run order.
-5. Add settings only if you need a value, not a switch. A value needs a field in `core/Toggles` and `Config.Snapshot`, a read in `Config.synchronizeConfiguration`, a static default in `Config`, and an accessor.
-6. Add a self-test check. Run the patched decision on a real object, run a control that must stay unchanged, and report with `check(...)`. If the check cannot run on a dedicated server, log a SKIP with the reason.
-7. Add tests. At minimum a JUnit test for the pure decision. If you touch a real mod's field names, add a real-jar test gated on an environment variable.
-8. Update the docs in the same PR: a row in `docs/FEATURES.md`, a row per key in `docs/SETTINGS.md`, and one `README.md` bullet.
-9. Check the client half, then build. `./gradlew spotlessApply` then `./gradlew build --no-daemon` then `./gradlew test --rerun-tasks`.
+1. Write `features/YourFeature.java`, implementing `core.Feature`. Fill in `id()`, `configKey()`, `defaultEnabled()`, `description()`, `disabledMessage()`, `failureMessage()`, `targetClass()`, `missingTargetMessage()` and `steps()`. `id()` doubles as the log prefix and banner field, so it does not change once shipped.
+2. Do the work in a step. Read settings from `ctx.toggles()` and files from `ctx.configDirectory()`. There is no `try/catch` around the work: the step throws and `failSoft` reports it through the failure policy.
+3. Register it with one line in `features/PatcheeFeatures.standard()`, where it should run. Order is run order, banner order and config key order.
+4. Add a setting only if you need a value rather than a switch. A value needs a field in `core/Toggles` and `Config.Snapshot`, a read in `Config.synchronizeConfiguration`, a default in `Config`, and an accessor. The switch comes from the registry and needs nothing.
+5. Add a self-test check: run the patched decision on a real object, run a control that must stay unchanged, and report with `check(...)`. If the check cannot run on a dedicated server, log a SKIP with the reason.
+6. Add tests, at minimum a JUnit test for the pure decision. If you touch a real mod's field names, add a real-jar test gated on an environment variable.
+7. Update the docs in the same pull request: a row in `docs/FEATURES.md`, a row per key in `docs/SETTINGS.md`, and one `README.md` bullet.
 
-The transformer variant adds four things: `asm/YourTransformer.java` with the name gate and a `try/catch Throwable`, one line in `FMLPlugin.getASMTransformerClass()`, `features/YourPatch.java` for the byte editing, and `features/YourSettings.java` if the transformer needs a value before Forge config exists.
+The transformer variant adds `asm/YourTransformer.java` with its name gate and `catch (Throwable)`, one line in `FMLPlugin.getASMTransformerClass()`, `features/YourPatch.java` for the byte editing, and `features/YourSettings.java` if the patch needs a value before Forge config exists.
 
 ## The README bullet
 
-The bullet is one sentence of at most 18 words after the dash. `ReadmeFeatureSentencesTest` enforces that, and the build fails if you go over. Count the words before you push.
+One sentence, at most 18 words after the dash. `ReadmeFeatureSentencesTest` enforces it and the build fails if you go over.
 
-## What you must not do
+## Things that get sent back
 
-- Do not edit `Config.java` by hand for a plain feature. The config key, the banner field and the pipeline wiring all come from the registry.
-- Do not rename a config key. Names, defaults and comments in `config/patchee.cfg` are user-facing. Add a key; never rename one.
-- Do not change a documented INFO or ERROR line silently. Operators and CI grep those lines. If the PR is about that line, say so.
-- Do not add a packet, a network channel or a `IMessage` class. The no-packet grep must print nothing.
-- Do not make the jar required on the client. A PR that does is rejected by policy.
-- Do not copy another mod's source, art or sound. Clean room only. A patch may rewrite bytecode; it may not vendor the original.
-- Do not throw out of a transformer. It must catch `Throwable`, log ERROR and return the original bytes.
-- Do not guess a class, field or method name. Verify it with `javap`.
+- Do not edit `Config.java` by hand for a plain feature. The key, the banner field and the wiring come from the registry.
+- Do not rename a config key or change a default quietly. Both are user-facing.
+- Do not change a documented INFO or ERROR line without saying so. Operators and CI grep those lines.
+- Do not add a packet, a network channel or an `IMessage` class.
+- Do not make the jar required on the client.
+- Do not copy another mod's source, art or sound. See [[Licences-And-Clean-Room]].
+- Do not throw out of a transformer. It catches `Throwable`, logs ERROR and returns the original bytes.
+- Do not guess a name. Check it with `javap`.
 
-## Definition of done
+## Done means
 
-- [ ] The target was confirmed with `javap`, not from memory.
-- [ ] The feature class implements `core.Feature` and is registered in run order.
-- [ ] No raw `try/catch` around the work. No `Config` static reads inside a step.
-- [ ] A self-test check exists, with a control that must stay unchanged.
-- [ ] A JUnit test covers the pure decision.
-- [ ] `docs/FEATURES.md`, `docs/SETTINGS.md` and the `README.md` bullet are updated.
-- [ ] The `README.md` bullet is one sentence of at most 18 words.
-- [ ] A stock client still joins with no error.
-- [ ] The no-packet grep prints nothing.
-- [ ] `./gradlew spotlessApply` and `./gradlew build --no-daemon` are green.
-- [ ] The PR body has the three required sections.
-- [ ] Two hostile reviews approve the final commit.
+The target was confirmed with `javap`. The class implements `core.Feature` and is registered in run order. There is no raw `try/catch` around the work and no `Config` static read inside a step. A self-test check exists with a control that stays unchanged, and a JUnit test covers the decision. The doc rows are updated and the bullet fits the limit. `./gradlew spotlessApply` and `./gradlew build --no-daemon` are green, the no-packet grep prints nothing, and a stock client still joins.
 
-If a box cannot be ticked, say why in the PR. An honest SKIP beats a fake PASS.
-
-## See also
-[[Testing]] · [[Review-And-Merge]]
+If a box cannot be ticked, say which one and why in the pull request. That is worth more than a check you ran without looking at the output.

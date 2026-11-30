@@ -1,52 +1,28 @@
-# Review and merge
+# Review And Merge
 
-For a contributor whose branch is ready to go in.
+One topic per branch, branched from `main`:
 
-Deeper: [docs/dev/WORKFLOW.md](https://github.com/koreaeatsrice/patchee/blob/main/docs/dev/WORKFLOW.md) and
-[docs/dev/STYLE.md](https://github.com/koreaeatsrice/patchee/blob/main/docs/dev/STYLE.md).
-
-The path is the same every time: format, build, push, open a PR, answer two hard reviewers, squash.
-Nothing skips a step.
-
-## Before you push
-
-```sh
-./gradlew spotlessApply
-./gradlew build --no-daemon
+```
+feat/<slug>    new behaviour
+fix/<slug>     a correction
+docs/<slug>    documentation only
+test/<slug>    tests only
+chore/<slug>   build, CI, release plumbing
 ```
 
-`spotlessApply` formats the code. `build` compiles, runs the tests, runs Spotless and Checkstyle, and
-writes `build/libs/patchee-<version>.jar`.
-
-CI runs `./gradlew spotlessCheck`. If your local format pass was skipped, CI fails on whitespace.
-
-Keep the diff to your change. Spotless can reformat code you did not mean to touch, so revert those
-files before you commit.
-
-## Branch names
-
-| Prefix | Use |
-|---|---|
-| `feat/` | New behaviour |
-| `fix/` | A correction |
-| `docs/` | Documentation only |
-| `test/` | Tests only |
-| `chore/` | Build, CI, release plumbing |
-
-One topic per branch. Do not work on `main`. Do not reuse a branch for a second topic; a mixed diff is
-hard to review and hard to revert.
+Do not work on `main` directly, and do not reuse a branch for a second topic. A mixed diff is hard to review and hard to revert.
 
 ## Commit subjects
 
-The release engine reads commit subjects, so the shape matters:
+The release engine parses commit subjects, so the shape matters:
 
 ```
 <type>(<scope>): <description>
 ```
 
-| Type | Release section |
+| Type | Where it lands in the notes |
 |---|---|
-| `feat` | Features; forces a minor bump in auto mode |
+| `feat` | Features, and a minor bump in `auto` mode |
 | `fix` | Bug Fixes |
 | `perf` | Performance Improvements |
 | `refactor` | Refactoring & Code Quality |
@@ -55,12 +31,13 @@ The release engine reads commit subjects, so the shape matters:
 | `test` | Tests & Verification |
 | `ci`, `build`, `chore` | Maintenance & CI |
 
-Imperative mood, lower case after the colon, no full stop. One logical change per commit. A `!` after
-the type, or a `BREAKING CHANGE:` line in the body, forces a major bump.
+A `!` after the type or scope, or a `BREAKING CHANGE:` line in the body, forces a major bump in `auto` mode. An unconventional subject still appears, under Other Changes, but it cannot trigger a minor or major bump on its own.
 
-## The PR body
+Keep the subject imperative and lower case after the colon, with no trailing period. One logical change per commit. Do not force-push a branch that is under review unless a reviewer asks for it; an extra commit is easier to follow than a rewritten history.
 
-Every PR starts with this banner:
+## The pull request body
+
+It opens with the banner this repository uses, then three sections:
 
 ```md
 > [!NOTE]
@@ -71,64 +48,34 @@ Every PR starts with this banner:
 ### 3. Overall Workflow & Project Status
 ```
 
-Then the substance, in plain English:
+After that, add the verification and the limits. Verification means the exact command and the output you saw: a test name, a matcher `RESULT` line, a log line. Limits means one sentence each, covering what a stock client sees and which mod version is not covered.
 
-- **What Was Done** — the files and the behaviour. No raw diff.
-- **Why & Context** — the problem, the rule it satisfies, the alternatives you rejected.
-- **Overall Workflow & Project Status** — the stage, what you checked, what is left.
-- **Verification** — the exact command and the output you saw: a test name, a matcher result, a log line.
-- **Limits** — one sentence each. What a stock client sees. Which mod version is not covered.
-
-Do not write a bare number with a hash for anything except a real issue or PR reference. Write
-`Step 2`, `commit 3`, `Topic 4`.
+Write `Step 2`, `commit 3` or `Topic 4`, not `#2`. A hash sign is reserved for a real issue or pull request reference.
 
 ## Review
 
-Two independent reviewers read the PR. A fresh pair every round. Both are hostile and read-only.
+Two independent reviewers, a fresh pair each round, both hostile and read-only. One checks the technical claims against the source: a wrong signature, an invented class, a stale line number or a command that does not exist is a rejection. The other reads the change against the brief and the repository conventions.
 
-| A reviewer checks | A failure looks like |
+Address the finding in a commit, then run the loop again with a new pair. An approval for an older commit does not count; the approval has to be for the current head.
+
+## Grounds for rejection
+
+| Mistake | Why it fails |
 |---|---|
-| Technical claims against the source | A wrong signature, an invented class, a stale line number, a command that does not exist |
-| Scope | A file that the PR did not need to touch |
-| Artifacts | A report, handover or audit document outside the requested set |
-| Policy | A packet, a client requirement, a copied mod, a renamed config key |
-
-A finding is fixed, not argued. Write the fix as a normal commit; do not rewrite history to hide it.
-Old approvals do not carry over. An approval counts only for the current head commit.
-
-## Answer a finding
-
-1. Change the code or the doc.
-2. Re-run the layer that covers it: `./gradlew test --rerun-tasks`, the matcher tool, or `runServer`.
-3. Reply inline with what you changed and the output you saw.
-
-If you think the finding is wrong, say why with a source reference. "It works" is not an answer.
+| A refactor mixed into a feature | A reviewer cannot tell which line changed the behaviour. |
+| A subject like `update stuff` | It lands in Other Changes and cannot bump the version. |
+| One approval | The process needs two, on the live head. |
+| A force-push after review | The approval no longer matches the diff. |
+| A loose report Markdown | Forbidden. Put it in the pull request conversation. |
+| A packet or a client requirement | Both break the optional-client design. See [[Client-And-Server-Sides]]. |
 
 ## Merge
 
-Squash only. `main` is unprotected, but a local guard blocks `gh pr merge`. Merge through the REST API
-with the reviewed head SHA pinned:
+`main` is unprotected, but a local guard blocks `gh pr merge`, so merge through the REST API with the reviewed head SHA pinned:
 
 ```sh
 gh api -X PUT repos/koreaeatsrice/patchee/pulls/<n>/merge \
   -f merge_method=squash -f sha=<head-sha>
 ```
 
-Read the response back. Confirm `merged: true` and a `merge_commit_sha`. Then delete the branch.
-
-A feature PR does not cut a release. That is [[Releasing]].
-
-## What gets a PR rejected
-
-- A jar that is required on the client, or a new packet or network channel.
-- An edit to GregTech's `GTPacketPollution`, or any attempt to hide pollution data.
-- Another mod's source, art, sound or jar copied into the repo.
-- A report, handover, audit or verdict document. Long scratch text belongs in the PR conversation.
-- A renamed config key, or a changed log line the operators grep.
-- A transformer that throws instead of catching `Throwable`.
-- A bare number with a hash in PR text that is not a real issue or PR.
-
-A PR that breaks one of these is rejected, whatever the intent.
-
-## See also
-[[Testing]] · [[CI-And-Workflows]] · [[Releasing]]
+Squash only. Read the response back and confirm `merged: true` and a `merge_commit_sha`, then delete the branch. A feature pull request does not cut a release; that is [[Releasing]].

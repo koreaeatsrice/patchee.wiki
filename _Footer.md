@@ -1,1 +1,1 @@
-Patchee is MIT licensed. The wiki mirrors the [repository docs index](https://github.com/koreaeatsrice/patchee/blob/main/docs/README.md); where they differ, the repository wins. Source and releases: [koreaeatsrice/patchee](https://github.com/koreaeatsrice/patchee).
+Patchee is MIT licensed. These pages summarise the repository's own docs, and where the two disagree the repository is right. Source and releases: [koreaeatsrice/patchee](https://github.com/koreaeatsrice/patchee).

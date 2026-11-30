@@ -1,26 +1,27 @@
 ## Patchee
 
-**For server owners**
+**Running a server**
 
 - [[Installing-On-Your-Server]]
 - [[Configuration]]
 - [[Feature-List]]
 - [[Troubleshooting]]
+- [[Server-Staging]]
 
-**For players**
+**Playing here**
 
 - [[Client-Is-Optional]]
 - [[Feature-List]]
 - [[Troubleshooting]]
 
-**For contributors**
+**Contributing**
 
 - [[Building-From-Source]]
 - [[Adding-A-Feature]]
 - [[Testing]]
 - [[Review-And-Merge]]
 
-**Internals**
+**How it works**
 
 - [[How-The-Pipeline-Works]]
 - [[Bytecode-Transformers]]
@@ -28,12 +29,11 @@
 - [[Config-And-Toggles]]
 - [[Self-Test]]
 
-**Ops**
+**Releases and notes**
 
 - [[Releasing]]
 - [[CI-And-Workflows]]
-- [[Server-Staging]]
 - [[GTNH-Gotchas]]
 - [[Licences-And-Clean-Room]]
 
-[Home](Home) · [Repository](https://github.com/koreaeatsrice/patchee)
+[Home](Home) | [Repository](https://github.com/koreaeatsrice/patchee)

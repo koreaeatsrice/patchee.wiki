@@ -1,37 +1,12 @@
-# Config and toggles
+# Config And Toggles
 
-For an implementer wiring a new switch into Patchee.
+A feature never touches `Config.java` to get its switch. It supplies its key name, its default and the comment above it, and the config writer builds the entry: `feature.configKey()`, `feature.defaultEnabled()` and `feature.description()`. The master switch is the literal `enabled`, with `MASTER_COMMENT`.
 
-Deeper: [docs/internals/CONFIG-AND-TOGGLES.md](https://github.com/koreaeatsrice/patchee/blob/main/docs/internals/CONFIG-AND-TOGGLES.md).
-
-This page is the inside view: how a key is made, read and snapshotted. The owner-facing walkthrough is on [[Configuration]]. Every key and default is listed there and in the repo's `docs/SETTINGS.md`.
-
-## How a feature becomes a key
-
-A feature does not edit `Config.java`. It answers three questions, and `Config` writes the key from the answers (`Config.java:100-145`).
-
-| Piece of the file | Comes from | Read at |
-|---|---|---|
-| key name | `feature.configKey()` | `Config.java:114` |
-| default value | `feature.defaultEnabled()` | `Config.java:114` |
-| comment line | `feature.description()` | `Config.java:114` |
-| master switch | the literal `enabled`, with `MASTER_COMMENT` | `Config.java` |
-
-`Config.synchronizeConfiguration(configFile, registry)` does five things:
-
-1. opens the `Configuration` and loads it;
-2. reads `enabled`;
-3. loops the registered features and reads each key with its default and comment;
-4. reads the advanced values with their comment constants;
-5. builds and publishes a new snapshot.
-
-So adding a feature adds its key with no edit to `Config.java`. That is the point of the interface: `configKey()`, `defaultEnabled()` and `description()` sit on `core/Feature.java:20-26`.
+`Config.synchronizeConfiguration(configFile, registry)` opens the file, reads `enabled`, loops the registry reading each key with its default and comment, reads the advanced values, then publishes a new snapshot. Adding a feature adds its key with no edit here, so those three methods live on `core/Feature.java`.
 
 ## One category, flat keys
 
-There is one category, `Configuration.CATEGORY_GENERAL` (`Config.java:36`). Every key sits in it.
-
-Keys are flat. Examples: `enableDollyFix`, `enableTeamChunkCap`, `veinConfig.blockLimit`. A dot in a key is part of the name, not a sub-section.
+Everything sits in `Configuration.CATEGORY_GENERAL`. Keys are flat: `enableDollyFix`, `enableTeamChunkCap`, `veinConfig.blockLimit`. A dot is part of the name, not a sub-section, so there is no `veinConfig` block to find.
 
 ```cfg
 general {
@@ -41,91 +16,36 @@ general {
 }
 ```
 
-A new key is appended with its default. Existing values are left alone.
+A key added by a newer version is appended with its default. Values already in the file stay as they are.
 
 ## The snapshot
 
-`Config` holds mutable statics only because Forge config is conventionally static. After every load it builds a new `Snapshot` and replaces the static `toggles` (`Config.java:139`).
+`Config` holds mutable statics only because Forge config is conventionally static. After every load it builds a new `Snapshot` and replaces the static `toggles`, so the object the pipeline sees never changes underneath it.
 
-`Toggles` (`core/Toggles.java`) is immutable. It carries:
+`core/Toggles.java` is immutable. It carries the master switch, a map of feature id to switch where an unknown id is off, the self-test switch, and the typed values: `extraDollyClasses`, `veinBlockLimit`, `veinRadius`, `veinBlocks`, `veinExtraTools`, `lightOverlayMaxNormal` and `glassBreakMinArmourPieces`.
 
-- the master switch;
-- a map of feature id to switch — an unknown id is off;
-- the self-test switch;
-- the typed advanced values (`extraDollyClasses`, `veinBlockLimit`, `veinRadius`, `veinBlocks`, `veinExtraTools`, `lightOverlayMaxNormal`, `glassBreakMinArmourPieces`).
+`Config.toggles()` is read once in `CommonProxy.preInit`, and from there the snapshot travels inside `PatchContext`. A feature reads `ctx.toggles()`, never a static, so it cannot see a half-loaded config, a test can build a snapshot without Forge, and there is nothing to reload.
 
-`Config.toggles()` is called once in `CommonProxy.preInit` (`CommonProxy.java:44-45`). The snapshot then travels to the pipeline inside `PatchContext` (`core/PatchContext.java:25`), and each feature reads `ctx.toggles()`.
+## The early reader
 
-Why the pipeline takes it as a parameter:
-
-- a feature cannot see a half-loaded config;
-- a test can build a snapshot without Forge;
-- a reload has no meaning unless the snapshot is rebuilt, and Patchee has no reload.
-
-Do not add a static getter that features call. Pass the snapshot.
-
-## Why transformers bypass it
-
-A transformer runs when a class loads. That is before Forge's `Configuration` exists, and before `preInit` builds `Toggles`. It can use neither.
-
-So each transformer that needs a switch opens `config/patchee.cfg` itself, at class load:
+A transformer runs when a class loads, before Forge's `Configuration` exists and before `preInit` builds `Toggles`. It can use neither, so each transformer that needs a switch opens the file itself:
 
 ```java
 new File(new File(System.getProperty("user.dir", "."), "config"), "patchee.cfg")
 ```
 
-These classes do it:
+`LightOverlaySettings.read()` and `TeamChunkCapSettings.read()` are the plain cases, and `ChestplateFlightSettings` and `FinalCastleBreakSettings` do the same job for their patches. `PollutionPreload` is earlier still: it runs from `FMLPlugin.injectData` before any class loads, and reads through `PollutionSwitches.read()`.
 
-| Settings class | Used by |
-|---|---|
-| `LightOverlaySettings.read()` | `LightOverlayTransformer` |
-| `TeamChunkCapSettings.read()` | `TeamChunkCapTransformer` |
-| `ChestplateFlightSettings.read()` | `ChestplateFlightTransformer`, `GraviSuiteFlightTransformer` |
-| `FinalCastleBreakSettings.read()` | `FinalCastleBreakTransformer` |
+Read `B:` and `I:` lines, ignore comments and unknown keys, fall back to the documented default, and never throw. A malformed file is a default value and at most one log line. `TeamChunkCapSettings` also accepts the retired `teamChunkCap.maxClaimChunks` and `maxLoadedChunks` keys and ignores them, so an old file still loads. A new value still needs a restart, because the reader runs once.
 
-`PollutionPreload` is earlier still: it runs from `FMLPlugin.injectData`, before any class load, and reads through `PollutionSwitches.read()`.
+## Naming and clamping
 
-The reader rules: read `B:` and `I:` lines, ignore comments and unknown keys, fall back to the documented default, never throw. A malformed file is a default value and at most one log line. `TeamChunkCapSettings` also accepts the old `teamChunkCap.maxClaimChunks` and `maxLoadedChunks` keys and ignores them, so an old file does not fail.
+Feature switches use camelCase with an `enable` prefix, and advanced keys use a dotted scope. Add a key; never rename one, because the name is what an operator's file already contains. A removed key stays parseable and ignored. Every switch defaults to `true`, and a default is never changed quietly.
 
-A new value still needs a restart. The early reader runs once, when the class loads.
-
-## Naming rules
-
-| Rule | Why |
-|---|---|
-| Feature keys use camelCase with the `enable` prefix: `enableMattockFix`. | The banner and `docs/SETTINGS.md` use this shape. |
-| Advanced keys use a dotted scope: `veinConfig.radius`, `glassBreak.minArmourPieces`. | Groups related values without adding a category. |
-| Add a key; never rename one. | Names are user-facing. A rename silently drops a setting. |
-| A removed key stays parseable and ignored. | An old file must still load. |
-| `docs/SETTINGS.md` is authoritative. | Operators and CI grep the names. |
-| Every per-feature switch defaults to `true`. | Patchee ships its fixes on. |
-| Never change a default silently. | Say it in the PR and in `docs/SETTINGS.md`. |
-
-`AGENTS.md:58-59` has the short version: names, defaults and comments in `config/patchee.cfg` are user-facing; add a key, do not rename one.
-
-Clamping is not a naming rule, but it belongs here. A key with a range is stored as written and clamped by the consumer, in one place, close to the decision. `glassBreak.minArmourPieces` is clamped to `0..4` by `GlassBreakPolicy.clampMinArmourPieces`, called from `GlassBreak.java:104`, not by the reader. Test the boundary. Never throw on an out-of-range value.
-
-## Checklist for adding a toggle
-
-1. Add `configKey()`, `defaultEnabled()` and `description()` to the feature. No edit to `Config.java`.
-2. If the switch belongs to an existing feature, reuse its key instead of adding a second one.
-3. Add the row to `docs/SETTINGS.md`: key, default, and when to change it.
-4. Add self-test coverage if the behaviour can be checked on a live object. See [[Self-Test]].
-5. Do not change an existing log line to mention the key. Operators grep those lines. If a line must change, the PR is about that line.
-6. If a transformer needs the value, add a `*Settings` reader with the same key constant, so the two readers cannot drift.
-7. Add a unit test for the parse, and for the clamp if the value has a range.
+Ranges are clamped by the consumer, in one place, close to the decision. `glassBreak.minArmourPieces` is clamped to `0..4` by `GlassBreakPolicy.clampMinArmourPieces`, not by the config reader, so the file stores what you wrote and the rule decides what it means. Test the boundary, and never throw on an out-of-range value.
 
 ## Files Patchee rewrites
 
-Patchee writes three config surfaces, and only its own lines in them. It never rewrites a whole file from a template.
+Some files belong to other mods, and Patchee writes only its own lines in them. `config/GregTech/Pollution.cfg` and `config/GregTech/Client.cfg` are written by `PollutionPreload` with a timestamped `.bak` each, and `Client.cfg` is written again by `PollutionVisualsFeature` at `postInit`. `config/veinminer/general.cfg` and `tools-and-blocks.json` are generated in full on every boot by `VeinConfigFeature`, with no backup, so a hand edit there does not survive.
 
-| File | Writer | Backup kept |
-|---|---|---|
-| `config/GregTech/Pollution.cfg` | `PollutionPreload`, from the coremod's `injectData` | Yes, a timestamped `.bak` |
-| `config/GregTech/Client.cfg` | `PollutionPreload` if the file already exists, and `PollutionVisualsFeature` at `postInit` | Yes, a timestamped `.bak` |
-| `config/veinminer/general.cfg` and `tools-and-blocks.json` | `VeinConfigFeature` | No. Both files are generated in full on every boot |
-
-Two consequences. GregTech reads `Pollution.cfg` in its own coremod, before Patchee's `injectData`, so the file change lands on the next boot and the `postInit` pass fixes the current one. And `config/veinminer/` has no `.bak`, so a rollback leaves the last Patchee-written values in place.
-
-## See also
-[[Configuration]] · [[GTNH-Gotchas]]
+GregTech reads `Pollution.cfg` in its own coremod before Patchee's `injectData`, so the file change lands on the next boot and the in-memory pass fixes the current one.

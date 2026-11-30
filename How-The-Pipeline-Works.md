@@ -1,100 +1,64 @@
-# How the pipeline works
+# How The Pipeline Works
 
-For an implementer reading `core/` who needs to know what runs and when.
-
-Deeper: [docs/internals/PIPELINE.md](https://github.com/koreaeatsrice/patchee/blob/main/docs/internals/PIPELINE.md).
-
-A feature is data. A factory turns that data into steps. A pipeline runs the steps once, at a fixed
-point in the boot. Nothing is dynamic.
-
-## The shape
+A feature is data: a descriptor plus an ordered list of steps. A factory wraps those steps in decorators, and a pipeline runs them once at a fixed point in the boot. Nothing waits for a second chance, so a step that does not run at this boot never runs at all.
 
 ```
-FeatureRegistry  ──>  PatchFactory  ──>  FeaturePipeline
-  ordered list        decorates            runs once
-  frozen at end       each step            logs the outcome
+FeatureRegistry  ->  PatchFactory  ->  FeaturePipeline
+ ordered list         decorates        runs once
+ frozen at end        each step        logs the outcome
 ```
 
-- `FeatureRegistry` holds 17 features in run order and freezes (`features/PatcheeFeatures.java:18-35`).
-- `PatchFactory` wraps each step in decorators (`core/PatchFactory.java:74-96`).
-- `FeaturePipeline` calls the wrapped steps and never lets one kill the boot
-  (`core/FeaturePipeline.java:23`).
+`FeatureRegistry` holds the features in run order and refuses any registration after `freeze()`, so `features/PatcheeFeatures.java` is the only place a feature is registered. `PatchFactory` wraps each step. `FeaturePipeline` calls the wrapped steps and keeps a last-resort `catch (Throwable)` at DEBUG, so one bad feature cannot take the boot down.
 
 ## What a Feature is
 
-A descriptor plus an ordered list of `Step`s (`core/Feature.java:14`).
+`core/Feature.java` is the interface. Most of its methods exist so the operator gets a useful line:
 
-| Method | Used for |
+| Method | What it feeds |
 |---|---|
-| `id()` | Log prefix, banner field name, lookup key |
-| `configKey()` | The key in `config/patchee.cfg` |
-| `defaultEnabled()` | Value when the key is absent |
-| `description()` | The comment written into the config file |
-| `disabledMessage()` | INFO line when the switch is off |
-| `failureMessage()` | ERROR line when a step throws |
-| `targetClass()` | A class whose presence gates the feature, or `null` |
-| `missingTargetMessage()` | INFO line when that class is absent |
-| `steps()` | The work, in order |
-| `early()` | `false` by default; `true` means run at `preInit` |
+| `id()` | The log prefix, the banner field name and the lookup key. |
+| `configKey()` | The key in `config/patchee.cfg`. |
+| `defaultEnabled()` | The value when the key is absent. |
+| `description()` | The comment written above the key. |
+| `disabledMessage()` | The INFO line when the switch is off. |
+| `failureMessage()` | The ERROR line when a step throws. |
+| `targetClass()` | A class whose presence gates the feature, or `null`. |
+| `missingTargetMessage()` | The INFO line when that class is absent. |
+| `steps()` | The work, in order. |
+| `early()` | `false` by default; `true` runs it at `preInit`. |
 
-A `Step` is one function: `Outcome run(PatchContext ctx) throws Exception`. A step holds no state. It
-reads everything from the context.
+A step is one function, `Outcome run(PatchContext ctx) throws Exception`, and it holds no state of its own. Everything it needs comes from the context: the logger, the `Toggles` snapshot, the policies, the reflection helper and the game's `config/` directory.
 
-Only `VeinConfigFeature` returns `early() == true`. It writes VeinMiner's config files, and VeinMiner
-reads them in its own `preInit`. A `postInit` step would be too late.
+Only `VeinConfigFeature` returns `early() == true`. It writes VeinMiner's config files, and VeinMiner reads them in its own `preInit`, so a `postInit` step would come too late. The `before:VeinMiner` dependency in `Patchee.java` makes Patchee's `preInit` run first.
 
-## Decorator order
+## Decorators, inside out
 
-`PatchFactory` builds each enabled feature from the inside out:
+Each enabled feature is built in this order:
 
 ```
 Steps.sequence(feature.steps())
-  -> failSoft          catches Throwable -> FAILED, reports a line
-  -> requiresTarget    only when targetClass() != null; absent -> SKIPPED
-  -> logged            start and result lines at DEBUG only
+  -> failSoft        catches Throwable, reports, returns FAILED
+  -> requiresTarget  only when targetClass() != null; absent means SKIPPED
+  -> logged          start and result lines at DEBUG only
 ```
 
-| Decorator | What it does | Why it sits there |
-|---|---|---|
-| `failSoft` | Catches `Throwable`, calls the failure policy, returns `FAILED` | A step should not need its own catch (`StepDecorators.java:23-36`) |
-| `requiresTarget` | Probes for the class, calls the missing-target policy, returns `SKIPPED` | Outside fail-soft, so an absent mod is a quiet skip, not a caught error (`:60-72`) |
-| `logged` | Logs start and result at DEBUG | A production log does not grow because a step ran (`:39-55`) |
+The target gate sits outside fail-soft on purpose. An absent mod is a quiet skip with one INFO line; it is not an exception that got caught. An empty step list becomes `Steps.noop()`, so a single-step feature is still a list. A feature with its switch off contributes one step that logs `disabledMessage()` and returns `SKIPPED`.
 
-An empty step list becomes `Steps.noop()`. A disabled feature adds one step that logs
-`disabledMessage()` and returns `SKIPPED` (`PatchFactory.java:92`).
+## Policies and outcomes
 
-## Policies
+`core/policy/` has two interfaces and the two standard instances in `Policies.java`. A feature never sees them; only the decorators call them. `FAIL_LOG_ERROR_CONTINUE` logs one ERROR line with the throwable and carries on, and `QUIET_SKIP_INFO` logs one INFO line and skips. That split is what makes a missing mod read as normal and a changed shape read as loud.
 
-`core/policy/` has two interfaces and two standard instances (`core/policy/Policies.java`). A feature
-never sees them. Only the decorators call them.
+`APPLIED` means the target changed. `SKIPPED` means nothing was done on purpose: the target is absent, the switch is off, or the work was already done. `FAILED` means the job could not be done, and the failure was already reported, so the boot continues.
 
-| Instance | Used by | Effect |
-|---|---|---|
-| `FAIL_LOG_ERROR_CONTINUE` | `failSoft` | One ERROR line with the stack trace, then carry on |
-| `QUIET_SKIP_INFO` | `requiresTarget` | One INFO line, then skip |
+## Lifecycle hooks
 
-The composition root picks one of each (`CommonProxy.java:48-54`). That is why a missing mod is normal
-and a changed shape is loud.
+| Hook | What happens |
+|---|---|
+| `preInit` | Load config, snapshot `Toggles`, build the context, build both pipelines, log the banner, then run the early pipeline. |
+| `postInit` | Master switch off means one INFO line and stop. On means the normal pipeline runs. |
+| `serverStarted` | VeinConfig re-reads VeinMiner's live state; the self-test is scheduled if asked. |
 
-## Outcomes
-
-| Value | Meaning | What a caller sees |
-|---|---|---|
-| `APPLIED` | The target changed | The patch is in place |
-| `SKIPPED` | Nothing done on purpose | Target absent, switch off, or already patched |
-| `FAILED` | Could not do the job | The failure was already logged; the boot goes on |
-
-The pipeline's own last-resort `catch (Throwable)` logs at DEBUG only (`FeaturePipeline.java:27`).
-
-## The three lifecycle points
-
-| Hook | What runs | Line |
-|---|---|---|
-| `preInit` | Read config, snapshot `Toggles`, build context, build both pipelines, log the banner, then run the early pipeline | `CommonProxy.java:43-70` |
-| `postInit` | Master switch off: one INFO line and stop. On: run the normal pipeline | `CommonProxy.java:72-78` |
-| `serverStarted` | VeinConfig live verify, then `SelfTest.schedule` if asked | `CommonProxy.java:80-94` |
-
-The early gate is narrow on purpose:
+The early gate is narrow:
 
 ```java
 if (FMLCommonHandler.instance().getSide() == Side.SERVER && toggles.masterEnabled()) {
@@ -102,37 +66,10 @@ if (FMLCommonHandler.instance().getSide() == Side.SERVER && toggles.masterEnable
 }
 ```
 
-`CommonProxy.java:66-69`. Server only, and the master switch must be on. `build` and `buildEarly` are
-disjoint: a feature goes to exactly one, by `early()` (`PatchFactory.java:51-64`).
+`build` and `buildEarly` are disjoint: `early()` sends a feature to exactly one of them. The self-test needs the master switch and `runSelfTest`, and each check then guards itself.
 
-`serverStarted` verifies VeinConfig only when the side is `SERVER`, the master switch is on, and the
-feature switch is on. The self-test is scheduled when the master switch and `runSelfTest` are both on,
-then each check guards itself.
+## Why the order is frozen
 
-## Why order is frozen
+Order is the run order, read by the pipeline sequence, the banner fields and the config key order. Registering at the end means a new key appears after the ones already in an operator's file, and the banner grows by one field. A reorder changes the log layout and the config layout for every server, which is a documentation change at minimum and usually a bad idea.
 
-`FeatureRegistry.register` throws `IllegalStateException("feature registry is frozen")` after
-`freeze()` (`FeatureRegistry.java:19-30`). There is one registration point.
-
-Order is the run order, and three things read it:
-
-1. the pipeline sequence;
-2. the banner fields;
-3. the config key order.
-
-So a new feature lands at the end of the list, and its key appears after the ones already there. A
-reorder changes the log and the config layout for every server owner.
-
-## Where to add a step
-
-1. Open the feature class in `features/`.
-2. Add a step to `steps()`, in the position you want it to run.
-3. Keep the step small: one decision, one effect.
-4. Use `ctx.log()`, `ctx.reflect()`, `ctx.toggles()` and `ctx.configDirectory()`. Never a `Config`
-   static.
-
-If a later step needs an earlier one, remember that `sequence` stops on `FAILED` and continues on
-`SKIPPED`. That asymmetry is deliberate.
-
-## See also
-[[Bytecode-Transformers]] · [[Adding-A-Feature]] · [[Config-And-Toggles]]
+Inside a feature, add a step where you want it to run and keep it small: one decision, one effect. `sequence` stops on `FAILED` and carries on past `SKIPPED`, so a later step can still report after an earlier one did nothing.

@@ -1,73 +1,29 @@
 # Releasing
 
-For a maintainer cutting a release.
+No file holds the version. `gradle.properties` sets `generateGradleTokenClass` to `com.jointspaceforce.patchee.Tags` and `gradleTokenVersion` to `VERSION`, and `Patchee.java` uses `version = Tags.VERSION`. The GTNH build derives `VERSION` from `git describe`, so the tag is the version.
 
-Deeper: [docs/ops/RELEASING.md](https://github.com/koreaeatsrice/patchee/blob/main/docs/ops/RELEASING.md).
+Tags are `vMAJOR.MINOR.PATCH`. `parse_semver` rejects anything else, and `last_tag` skips a non-semver tag instead of crashing. A local build without a tag still produces a jar, but its version is not a release version; the release build checks out the tag, so the published jar carries the tag's number.
 
-## The version is the tag
+## The engine
 
-There is no version file. `gradle.properties` sets `generateGradleTokenClass = com.jointspaceforce.patchee.Tags` and `gradleTokenVersion = VERSION`. `Patchee.java:117` uses `version = Tags.VERSION`. The GTNH build convention derives `VERSION` from `git describe`, so the tag is the version.
-
-Tags are `vMAJOR.MINOR.PATCH`. `parse_semver` rejects anything else, and `last_tag` skips a non-semver tag instead of crashing (`release.py:125-136`). The latest real tag is `v1.9.0`.
-
-One warning: `docs/ops/RELEASING.md:14` says `v1.9.1` is a real tag. It is not. No such tag exists in the repo or on the remote. Use `v1.9.0` as the example, or name no version at all.
-
-A local build without a tag still produces a jar, but its version is not a release version. The release build checks out the tag, so the published jar carries the tag's version.
-
-## The bump
-
-`calculate_next_version(current, bump, commits)` (`release.py:159-176`):
-
-| Condition, when `bump` is `auto` | Result |
-|---|---|
-| Any commit is breaking (`!` after the type or scope, or `BREAKING CHANGE:` in the body) | major |
-| Otherwise any commit has type `feat` | minor |
-| Otherwise | patch |
-
-An explicit `patch`, `minor` or `major` overrides detection. The current version is the last `v*` semver tag, or `0.0.0` if there is none.
-
-With no commits since the tag, the engine exits 1 with `no commits since the last tag — nothing to release`.
-
-## The two engine modes
-
-| Mode | Writes notes | Commits and tags | Use |
-|---|---|---|---|
-| `--bump auto\|patch\|minor\|major` | Yes | Yes: commit, tag, push `HEAD:main --tags` | The normal release from your machine. |
-| `--current-tag vX.Y.Z` | Yes | No | The tag-push path; the tag already exists. |
-| `--dry-run` (added to either) | Prints only | No | A preview. Sets the `dry_run` output to `true`. |
-
-Exact commands:
+`.github/scripts/release.py` has two modes:
 
 ```sh
-python .github/scripts/release.py --bump auto --repo koreaeatsrice/patchee
-python .github/scripts/release.py --bump auto --dry-run --repo koreaeatsrice/patchee
-python .github/scripts/release.py --current-tag v1.2.3 --repo koreaeatsrice/patchee
+python .github/scripts/release.py --bump auto|patch|minor|major [--dry-run] --repo owner/name
+python .github/scripts/release.py --current-tag v1.2.3 --repo owner/name
 ```
 
-## What the notes look like
+`--bump` works out the next version from the commits since the last tag, writes `RELEASE_NOTES.md`, updates `CHANGELOG.md`, commits, tags and pushes. `--current-tag` is the `v*` tag path: the tag exists already and the engine only writes notes. `--dry-run` prints the notes and sets the `dry_run` output without committing, tagging or pushing.
 
-Commits come from `git log <since>..HEAD --no-merges`. Merge commits are excluded. A subject with no conventional type still appears, under Other Changes.
+With `auto`, a breaking commit gives a major bump, otherwise any `feat` gives a minor, otherwise patch. An explicit type overrides detection. With nothing since the tag, the engine exits 1 and says so.
 
-Sections are fixed (`SECTION_ORDER`, `release.py:66-77`):
+Merge commits are dropped from the log. Each subject is parsed with `CONVENTIONAL_PATTERN`, and an unconventional subject still appears under Other Changes with its raw text. The subject is what the notes show, so [[Review-And-Merge]] is strict about it.
 
-1. Breaking Changes
-2. Features
-3. Bug Fixes
-4. Performance Improvements
-5. Refactoring & Code Quality
-6. Documentation & Wiki
-7. Code Style & Formatting
-8. Tests & Verification
-9. Maintenance & CI
-10. Other Changes
+## The notes
 
-Each line is `- **scope**: description ([sha](url))`. A breaking commit appears in Breaking Changes and again in its type section. Then a `Contributors` section, then a compare link.
+The section order is fixed: Breaking Changes, Features, Bug Fixes, Performance Improvements, Refactoring & Code Quality, Documentation & Wiki, Code Style & Formatting, Tests & Verification, Maintenance & CI, Other Changes. Each line reads `- **scope**: description ([sha](url))`. A breaking commit appears twice, in Breaking Changes and in its type section, and then come Contributors and a Full changelog compare link. Contributors come from author identity, and only retired identities with hard evidence are folded into another handle.
 
-`update_changelog` inserts `## [x.y.z] - YYYY-MM-DD` plus the notes above the first existing release heading, leaving `[Unreleased]` on top if it exists.
-
-## The manual sequence
-
-When you run `--bump` by hand, the engine does this for you:
+The commit step is:
 
 ```sh
 git add CHANGELOG.md
@@ -76,59 +32,28 @@ git tag -a vX.Y.Z -m "Release vX.Y.Z"
 git push origin HEAD:main --tags
 ```
 
-The release commit is `chore(release): ...`, so the next release files it under Maintenance & CI.
+`main` is unprotected, so the push succeeds. The release commit is itself a `chore(release)`, which the next release files under Maintenance & CI.
 
-## The GitHub Actions path
+## The workflow
 
-`release.yml` triggers on two things:
-
-- `workflow_dispatch` with `bump` (`auto`/`patch`/`minor`/`major`, default `auto`) and `dry_run` (boolean, default `false`);
-- a push of a tag matching `v*`.
+`release.yml` runs on a manual dispatch with `bump` and `dry_run` inputs, or on a push of a `v*` tag.
 
 | Job | What it does |
 |---|---|
-| `prepare` | Full history, write token, Python. Runs the engine. Writes `tag`, `version`, `dry_run`. Uploads `RELEASE_NOTES.md`. |
-| `build-release` | Skipped on a dry run. Checks out the tag, sets up both JDKs, runs `./gradlew build --no-daemon`, uploads the plain jar. |
-| `publish` | Skipped on a dry run. Creates the release. |
+| `prepare` | Runs the engine, writes `tag`, `version` and `dry_run`, uploads `RELEASE_NOTES.md`. |
+| `build-release` | Skipped on a dry run. Checks out the tag, sets up both JDKs, builds, uploads the plain jar. |
+| `publish` | Skipped on a dry run. Creates the release with `--draft --verify-tag`. |
 
-## The release is a draft
+A green run publishes nothing. The release is a draft, and someone has to open it and press Publish.
 
-`publish` runs:
+## Drafts
 
-```sh
-gh release create "$TAG" release-assets/*.jar --repo "$REPO" --title "$TAG" \
-  --notes-file release-assets/RELEASE_NOTES.md --draft --verify-tag
-```
+A draft is there to be thrown away or published, nothing more. Delete one that is wrong and publish one that is right.
 
-The workflow never publishes it. Open the draft by hand and press Publish release after checking:
-
-- one plain `patchee-<version>.jar` — no `-dev`, no `-sources`, not two jars;
-- the tag is `vMAJOR.MINOR.PATCH`;
-- the notes carry every expected section and list no commit outside the tag;
-- the version agrees with `CHANGELOG.md`.
-
-A draft is wrong when any of those fail. Delete it (`gh release delete <tag> --yes`), delete the tag if the tag itself is wrong, fix the cause, and run the workflow again. Do not hand-edit a draft's notes and publish it: the engine is the source of truth, and the next changelog would disagree.
+Delete it when it carries a `-dev` or `-sources` jar, or more than one jar; when the tag is not `vMAJOR.MINOR.PATCH`; when the notes miss a section or name a commit outside the tag; or when the version disagrees with `CHANGELOG.md`. Fix the cause and run the workflow again. Do not hand-edit a draft's notes and publish it, because the next changelog would disagree with the release.
 
 ## Checklist
 
-1. `main` is green: the latest `ci.yml` run, all three jobs.
-2. `docs/FEATURES.md`, `docs/SETTINGS.md` and the README feature bullets describe what ships.
-3. Preview: `python3 .github/scripts/release.py --bump auto --dry-run --repo koreaeatsrice/patchee`.
-4. Run the Release workflow with the bump type and `dry_run = false`.
-5. Inspect the draft: one plain jar, the right tag, the expected notes.
-6. Publish. Delete any earlier wrong draft.
-7. Stage the jar: see [[Server-Staging]].
-8. Verify the banner version and `[SelfTest] result: N passed, 0 failed` if you ran it.
+`main` is green on all three `ci.yml` jobs. `docs/FEATURES.md`, `docs/SETTINGS.md` and the README bullet describe what ships. A dry run is optional. Then run the Release workflow, inspect the draft for one plain jar and the right tag, and publish it. Stage the jar with [[Server-Staging]] afterwards and confirm the banner names the new version.
 
-Do not tag by hand and do not edit `CHANGELOG.md` by hand for a release.
-
-## Engine tests
-
-```sh
-python3 .github/scripts/test_release.py
-```
-
-They cover semver parsing, explicit and automatic bumps, categorisation, note generation, contributor folding, changelog insertion and `last_tag`. CI runs the same file through `python3 -m unittest -v test_release` in the `release-engine-tests` job. If you change `release.py`, change the test in the same PR.
-
-## See also
-[[CI-And-Workflows]] · [[Server-Staging]]
+Do not tag by hand, and do not edit `CHANGELOG.md` by hand for a release. `python3 .github/scripts/test_release.py` covers the engine, and CI runs the same file through `python3 -m unittest -v test_release`.
